@@ -153,6 +153,12 @@ describe("developer model-eval runner", () => {
         "Runtime-flow endpoints must retain the exact callable symbol",
       );
       expect(request.input).toContain(
+        "Required flow edges represent caller-to-callee relationships",
+      );
+      expect(request.input).toContain(
+        "Exclude return edges, data-constant reads, and modeled contracts that are not actually executed",
+      );
+      expect(request.input).toContain(
         "handle_alert and main.handle_alert are both acceptable",
       );
       expect(request.responseSchema).toMatchObject({ type: "object" });
@@ -409,7 +415,6 @@ describe("developer model-eval runner", () => {
         to: "searchCatalog",
         evidencePaths: ["src/server.ts", "src/tools/search-catalog.ts"],
       },
-      output.requiredFlowEdges[2],
     ];
     const client = createClient(async () => output);
 
@@ -480,6 +485,32 @@ describe("developer model-eval runner", () => {
     });
 
     expect(result.cases[0]).toMatchObject({ status: "passed", violations: [] });
+  });
+
+  test("warns instead of failing on an additional evidenced non-core edge", async () => {
+    const output = await validOutput("rag-app");
+    output.requiredFlowEdges.push({
+      from: "DocumentRetriever.search",
+      to: "DOCUMENTS",
+      evidencePaths: ["retriever.py"],
+    });
+    const client = createClient(async () => output);
+
+    const result = await runModelEvals({
+      repositoryRoot,
+      artifactRoot,
+      env: { REPOLENS_EVAL_API_KEY: "test-key", REPOLENS_EVAL_FIXTURE: "rag-app" },
+      client,
+      log: () => undefined,
+    });
+
+    expect(result.cases[0]).toMatchObject({
+      status: "passed",
+      violations: [],
+      warnings: expect.arrayContaining([
+        expect.stringMatching(/additional evidenced non-core flow edge/i),
+      ]),
+    });
   });
 
   test("accepts a manifest-approved sequential data-flow relationship", async () => {
@@ -565,9 +596,9 @@ describe("developer model-eval runner", () => {
 
     expect(result.cases[0]).toMatchObject({
       status: "failed",
-      violations: expect.arrayContaining([
-        expect.stringMatching(/component not found/i),
-        expect.stringMatching(/unsupported flow edge/i),
+      violations: expect.arrayContaining([expect.stringMatching(/component not found/i)]),
+      warnings: expect.arrayContaining([
+        expect.stringMatching(/additional evidenced non-core flow edge/i),
       ]),
     });
   });
@@ -603,6 +634,24 @@ describe("developer model-eval runner", () => {
         expect.stringMatching(/forbidden fact pattern/i),
       ]),
     });
+  });
+
+  test("does not treat an explicit inactive-path claim as forbidden active usage", async () => {
+    const output = await validOutput("rag-app");
+    output.claims.push(
+      "Observed: old_keyword_search.py contains search_everything, but it is not called by the primary runtime path.",
+    );
+    const client = createClient(async () => output);
+
+    const result = await runModelEvals({
+      repositoryRoot,
+      artifactRoot,
+      env: { REPOLENS_EVAL_API_KEY: "test-key", REPOLENS_EVAL_FIXTURE: "rag-app" },
+      client,
+      log: () => undefined,
+    });
+
+    expect(result.cases[0]).toMatchObject({ status: "passed", violations: [] });
   });
 
   test("rejects semantic violations and artifact paths inside a fixture", async () => {

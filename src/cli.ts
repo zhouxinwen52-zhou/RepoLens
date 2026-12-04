@@ -11,6 +11,16 @@ import {
   type RepositoryAdapters,
 } from "./repository.js";
 import { listReadableFiles } from "./safety.js";
+import {
+  ArtifactDeliveryResultSchema,
+  IdeaEvaluationSchema,
+  LearningReportStatusSchema,
+} from "./contracts.js";
+import {
+  createProfileContinuation,
+  parseProfile,
+  type InterruptedWorkflow,
+} from "./profile.js";
 
 export type RepositoryCliIo = {
   writeStdout(value: string): void;
@@ -96,6 +106,30 @@ function writeJson(io: RepositoryCliIo, value: unknown): void {
   io.writeStdout(`${JSON.stringify(value)}\n`);
 }
 
+function requiredOption(args: readonly string[], name: string): string {
+  const value = optionValue(args, name);
+  if (!value) throw new Error(`${name} is required.`);
+  return value;
+}
+
+function requiredRawOption(args: readonly string[], name: string): string {
+  const index = args.indexOf(name);
+  const value = index === -1 ? undefined : args[index + 1];
+  if (value === undefined || value.length === 0) {
+    throw new Error(`${name} is required.`);
+  }
+  return value;
+}
+
+function parseJsonOption(args: readonly string[], name: string): unknown {
+  const value = requiredOption(args, name);
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    throw new Error(`${name} must contain valid JSON.`);
+  }
+}
+
 export async function runRepositoryCli(
   args: readonly string[],
   io: RepositoryCliIo,
@@ -105,6 +139,69 @@ export async function runRepositoryCli(
   const command = args[0];
 
   try {
+    if (command === "validate-profile") {
+      const profile = parseProfile(requiredRawOption(args, "--markdown"));
+      const skill = requiredOption(args, "--workflow-skill");
+      if (skill !== "learn-project" && skill !== "evaluate-idea") {
+        throw new Error(
+          "--workflow-skill must be learn-project or evaluate-idea.",
+        );
+      }
+      const workflow: InterruptedWorkflow = {
+        skill,
+        input: requiredOption(args, "--workflow-input"),
+      };
+      const continuation = createProfileContinuation(
+        workflow,
+        !args.includes("--manual-continuation"),
+      );
+      writeJson(io, { ok: true, command, profile, continuation });
+      return 0;
+    }
+
+    if (command === "validate-report") {
+      const report = LearningReportStatusSchema.parse(
+        parseJsonOption(args, "--status-json"),
+      );
+      const artifact = ArtifactDeliveryResultSchema.parse(
+        parseJsonOption(args, "--artifact-json"),
+      );
+      const markdown = requiredOption(args, "--markdown");
+      if (
+        report.status === "complete" &&
+        (!markdown.includes("./architecture.html") ||
+          !markdown.includes("./runtime-flow.html"))
+      ) {
+        throw new Error(
+          "A complete report requires durable relative links to both diagrams.",
+        );
+      }
+      if (artifact.artifactStatus !== "saved") {
+        throw new Error("A concise handoff requires a saved report artifact.");
+      }
+      const handoff = {
+        status: report.status,
+        report: artifact.files.report,
+        ...(artifact.files.architecture
+          ? { architecture: artifact.files.architecture }
+          : {}),
+        ...(artifact.files.runtimeFlow
+          ? { runtimeFlow: artifact.files.runtimeFlow }
+          : {}),
+        nextAction: "Open the saved Learning Report.",
+      };
+      writeJson(io, { ok: true, command, handoff });
+      return 0;
+    }
+
+    if (command === "validate-evaluation") {
+      const evaluation = IdeaEvaluationSchema.parse(
+        parseJsonOption(args, "--json"),
+      );
+      writeJson(io, { ok: true, command, evaluation });
+      return 0;
+    }
+
     if (command === "scan") {
       const root = optionValue(args, "--root");
       if (!root) throw new Error("scan requires --root.");
@@ -149,7 +246,7 @@ export async function runRepositoryCli(
     }
 
     throw new Error(
-      "Expected one narrow helper command: acquire, release, or scan.",
+      "Expected one narrow helper command: acquire, release, scan, validate-profile, validate-report, or validate-evaluation.",
     );
   } catch (error) {
     writeJson(io, {

@@ -8,6 +8,8 @@ import {
   IdeaCaseSchema,
 } from "../evals/config.js";
 import { parseProfile } from "../src/profile.js";
+import { runRepositoryCli } from "../src/cli.js";
+import type { RepositoryAdapters } from "../src/repository.js";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const fixturesRoot = path.join(repositoryRoot, "evals", "fixtures");
@@ -28,6 +30,131 @@ const ideaCaseIds = [
   "save-team-dashboard",
   "skip-generic-summary",
 ] as const;
+
+const profileMarkdown = `---
+schemaVersion: 1
+experienceLevel: junior
+knownTechnologies:
+  languages: [TypeScript]
+  frameworks: []
+  concepts: [unit testing]
+learningGoals: [Understand repository architecture]
+technicalInterests: [developer tooling]
+careerGoals: [Become an independent engineer]
+portfolioGoals: [Build one evidence-backed project]
+availableHoursPerWeek: 6
+explanation: { language: zh-CN, depth: balanced }
+technicalEnglish: { enabled: true }
+---
+Prefer one end-to-end flow.
+`;
+
+async function runCli(
+  args: string[],
+  adapters?: RepositoryAdapters,
+): Promise<{ exitCode: number; output: Record<string, unknown> }> {
+  let stdout = "";
+  const exitCode = await runRepositoryCli(
+    args,
+    {
+      writeStdout: (value) => {
+        stdout += value;
+      },
+      writeStderr: () => undefined,
+    },
+    adapters,
+    { tempRoot: "/tmp/repolens-e2e" },
+  );
+  return { exitCode, output: JSON.parse(stdout) as Record<string, unknown> };
+}
+
+function completeEvaluation(
+  decision: "BUILD" | "PROTOTYPE" | "SAVE" | "SKIP",
+  consent: "granted" | "declined" = "granted",
+): Record<string, unknown> {
+  const knownDimension = {
+    value: 4,
+    reason: "Supported by the Profile and local evidence.",
+    evidence: ["Profile goals and repository evidence"],
+    confidence: "High",
+  };
+  const novelty =
+    consent === "declined"
+      ? {
+          value: "Unknown",
+          reason: "External research was declined.",
+          evidence: ["Consent decision"],
+          confidence: "Low",
+          verificationNeed: "Compare current alternatives after consent.",
+        }
+      : knownDimension;
+  const decisions = {
+    BUILD: {
+      value: "BUILD",
+      rationale: "Evidence supports a small implementation.",
+      initialScope: "Implement one local evidence view.",
+    },
+    PROTOTYPE: {
+      value: "PROTOTYPE",
+      rationale: "A small experiment can resolve the main uncertainty.",
+      hypothesis: "The focused view improves evidence navigation.",
+      successSignal: "A learner finds the next source location unaided.",
+    },
+    SAVE: {
+      value: "SAVE",
+      rationale: "Current demand does not justify implementation.",
+      reevaluationCondition: "Revisit after three repeated user requests.",
+    },
+    SKIP: {
+      value: "SKIP",
+      rationale: "Existing tools already cover the proposal.",
+      rejectionReason: "The idea lacks meaningful differentiation.",
+    },
+  } as const;
+
+  return {
+    status: "complete",
+    origin: {
+      type: "Independent",
+      idea: { title: "Evidence map", description: "Map claims to files." },
+    },
+    clarification: {
+      problem: "Reviewers lose evidence links.",
+      targetUser: "Repository reviewers",
+      proposedSolution: "A local evidence map",
+      whyNow: "Typed evidence already exists.",
+    },
+    profileContext: {
+      profileId: "junior-backend",
+      relevantGoals: ["Understand repository architecture"],
+      relevantSkills: ["TypeScript"],
+    },
+    externalResearch: {
+      consent,
+      disclosure: "Idea details leave local context only after consent.",
+      detailsLeaveLocalContext: true,
+    },
+    existingSolutions: {
+      externalLookupPerformed: consent === "granted",
+      comparableSolutions: [],
+      unknowns: consent === "declined" ? ["Current alternatives"] : [],
+    },
+    dimensions: {
+      novelty,
+      learningRoi: knownDimension,
+      portfolioValue: knownDimension,
+      goalAlignment: knownDimension,
+      feasibility: knownDimension,
+      skillFit: knownDimension,
+    },
+    largestUnknown:
+      consent === "declined" ? "Current alternatives" : "User demand",
+    criticalUnknowns: [],
+    smallestUsefulScope: "One local evidence view",
+    nextAction: "Validate one report with a reviewer.",
+    decision: decisions[decision],
+  };
+}
 
 async function loadExpectedProperties(fixtureId: string) {
   const manifestPath = path.join(expectedRoot, `${fixtureId}.json`);
@@ -191,5 +318,269 @@ describe("idea evaluation cases", () => {
       expect.arrayContaining(["Goal Alignment", "Feasibility"]),
     );
     expect(buildCase.expected.criticalUnknown).toBeNull();
+  });
+
+  test("rejects BUILD when a decision-changing critical unknown remains", async () => {
+    const contents = await readFile(
+      path.join(ideaCasesRoot, "build-evidence-map.json"),
+      "utf8",
+    );
+    const unsafeBuild = JSON.parse(contents) as Record<string, any>;
+    unsafeBuild.expected.criticalUnknown = {
+      nameRequired: true,
+      reasonRequired: true,
+      verificationRequired: true,
+      affectedDimensions: ["Feasibility"],
+    };
+
+    expect(IdeaCaseSchema.safeParse(unsafeBuild).success).toBe(false);
+  });
+});
+
+describe("Day 10 end-to-end CLI contract", () => {
+  test("validates a Profile and returns one manual continuation action", async () => {
+    const result = await runCli([
+      "validate-profile",
+      "--markdown",
+      profileMarkdown,
+      "--workflow-skill",
+      "learn-project",
+      "--workflow-input",
+      fixturesRoot,
+      "--manual-continuation",
+    ]);
+
+    expect(result).toMatchObject({
+      exitCode: 0,
+      output: {
+        ok: true,
+        command: "validate-profile",
+        profile: { schemaVersion: 1 },
+        continuation: {
+          mode: "manual",
+          workflow: { skill: "learn-project", input: fixturesRoot },
+          action: expect.any(String),
+        },
+      },
+    });
+  });
+
+  test("scans a local fixture without combining repository acquisition", async () => {
+    const result = await runCli([
+      "scan",
+      "--root",
+      path.join(fixturesRoot, "mcp-server"),
+      "--max-files",
+      "100",
+      "--max-depth",
+      "10",
+    ]);
+
+    expect(result).toMatchObject({
+      exitCode: 0,
+      output: {
+        ok: true,
+        command: "scan",
+        traversal: { files: expect.arrayContaining([expect.any(String)]) },
+      },
+    });
+  });
+
+  test("keeps a temporary clone available until an explicit release command", async () => {
+    const gitCalls: string[][] = [];
+    const existingPaths = new Set<string>();
+    const adapters: RepositoryAdapters = {
+      resolvePath: async (input) => input,
+      pathExists: async (input) => existingPaths.has(input),
+      makeDirectory: async (input) => {
+        existingPaths.add(input);
+      },
+      runGit: async (args) => {
+        gitCalls.push([...args]);
+        if (args[0] === "clone") existingPaths.add(args.at(-1) as string);
+        return { stdout: args.includes("rev-parse") ? "abc123\n" : "" };
+      },
+      removeDirectory: async (input) => {
+        existingPaths.delete(input);
+      },
+      runId: () => "day10",
+    };
+
+    const acquired = await runCli(
+      [
+        "acquire",
+        "--url",
+        "https://github.com/example/project.git",
+      ],
+      adapters,
+    );
+
+    expect(acquired.exitCode).toBe(0);
+    expect(gitCalls).toContainEqual([
+      "clone",
+      "--depth",
+      "1",
+      "--",
+      "https://github.com/example/project",
+      "/tmp/repolens-e2e/repolens/day10/example--project",
+    ]);
+    expect(
+      existingPaths.has("/tmp/repolens-e2e/repolens/day10/example--project"),
+    ).toBe(true);
+
+    const released = await runCli(
+      ["release", "--repository", JSON.stringify(acquired.output.repository)],
+      adapters,
+    );
+
+    expect(released).toMatchObject({
+      exitCode: 0,
+      output: { cleanup: { status: "removed" } },
+    });
+    expect(
+      existingPaths.has("/tmp/repolens-e2e/repolens/day10/example--project"),
+    ).toBe(false);
+  });
+
+  test("validates a complete Learning Report and returns only a concise artifact handoff", async () => {
+    const reportStatus = JSON.stringify({
+      status: "complete",
+      completedStages: Array.from(
+        { length: 8 },
+        (_, index) => `Stage ${index + 1}`,
+      ),
+      incompleteStages: [],
+    });
+    const artifactDelivery = JSON.stringify({
+      analysisStatus: "complete",
+      artifactStatus: "saved",
+      intendedDestination: "/host/plugin-data/learning-runs/project/run-001",
+      files: {
+        report: "/host/plugin-data/learning-runs/project/run-001/report.md",
+        architecture:
+          "/host/plugin-data/learning-runs/project/run-001/architecture.html",
+        runtimeFlow:
+          "/host/plugin-data/learning-runs/project/run-001/runtime-flow.html",
+      },
+    });
+    const reportMarkdown = [
+      "# RepoLens Learning Report",
+      ...Array.from({ length: 8 }, (_, index) => `## Stage ${index + 1}`),
+      "## Evidence Index",
+      "[Architecture diagram](./architecture.html)",
+      "[Runtime flow diagram](./runtime-flow.html)",
+    ].join("\n\n");
+
+    const result = await runCli([
+      "validate-report",
+      "--status-json",
+      reportStatus,
+      "--artifact-json",
+      artifactDelivery,
+      "--markdown",
+      reportMarkdown,
+    ]);
+
+    expect(result).toMatchObject({
+      exitCode: 0,
+      output: {
+        ok: true,
+        command: "validate-report",
+        handoff: {
+          status: "complete",
+          report: expect.stringMatching(/\/report\.md$/),
+          architecture: expect.stringMatching(/\/architecture\.html$/),
+          runtimeFlow: expect.stringMatching(/\/runtime-flow\.html$/),
+          nextAction: expect.any(String),
+        },
+      },
+    });
+    expect(JSON.stringify(result.output)).not.toContain("## Stage 8");
+    expect(JSON.stringify(result.output)).not.toContain("Evidence Index");
+  });
+
+  test("accepts an incomplete Learning Report only when degraded recovery is explicit", async () => {
+    const result = await runCli([
+      "validate-report",
+      "--status-json",
+      JSON.stringify({
+        status: "incomplete",
+        completedStages: ["Stage 1"],
+        incompleteStages: [
+          {
+            stage: "Architecture diagram",
+            reason: "Archify is unavailable.",
+            recoveryAction: "Install and verify Archify, then retry.",
+          },
+        ],
+      }),
+      "--artifact-json",
+      JSON.stringify({
+        analysisStatus: "incomplete",
+        artifactStatus: "saved",
+        intendedDestination: "/host/plugin-data/learning-runs/project/run-002",
+        files: {
+          report: "/host/plugin-data/learning-runs/project/run-002/report.md",
+        },
+      }),
+      "--markdown",
+      "# Partial report\n\nArchitecture: archify-unavailable",
+    ]);
+
+    expect(result).toMatchObject({
+      exitCode: 0,
+      output: {
+        ok: true,
+        handoff: {
+          status: "incomplete",
+          report: expect.stringMatching(/\/report\.md$/),
+          nextAction: expect.any(String),
+        },
+      },
+    });
+    expect(result.output.handoff).not.toHaveProperty("architecture");
+    expect(result.output.handoff).not.toHaveProperty("runtimeFlow");
+  });
+
+  test.each(["BUILD", "PROTOTYPE", "SAVE", "SKIP"] as const)(
+    "validates the %s idea decision with semantic output",
+    async (decision) => {
+      const evaluation = JSON.stringify(completeEvaluation(decision));
+      const result = await runCli([
+        "validate-evaluation",
+        "--json",
+        evaluation,
+      ]);
+
+      expect(result).toMatchObject({
+        exitCode: 0,
+        output: {
+          ok: true,
+          command: "validate-evaluation",
+          evaluation: {
+            decision: { value: decision },
+            smallestUsefulScope: expect.any(String),
+            nextAction: expect.any(String),
+          },
+        },
+      });
+    },
+  );
+
+  test("keeps declined research local and Novelty Unknown", async () => {
+    const evaluation = JSON.stringify(
+      completeEvaluation("PROTOTYPE", "declined"),
+    );
+    const result = await runCli(["validate-evaluation", "--json", evaluation]);
+
+    expect(result.output).toMatchObject({
+      evaluation: {
+        externalResearch: {
+          consent: "declined",
+        },
+        existingSolutions: { externalLookupPerformed: false },
+        dimensions: { novelty: { value: "Unknown" } },
+      },
+    });
   });
 });

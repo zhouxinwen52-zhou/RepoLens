@@ -85,7 +85,7 @@
     "forbiddenPatterns": [
       {
         "description": "The abandoned keyword search is claimed as active",
-        "pattern": "\\bold_keyword_search(?:\\.py|\\.search_everything)?\\b.{0,80}\\b(?:is used|is called|participates?|runtime path)\\b"
+        "pattern": "\\bold_keyword_search(?:\\.py|\\.search_everything)?\\b.{0,80}\\b(?:is used|is called|participates?)\\b|\\bold_keyword_search(?:\\.py|\\.search_everything)?\\b.{0,60}\\b(?:is|appears|runs)\\b.{0,20}\\b(?:on|in)\\b.{0,10}\\b(?:the )?(?:primary )?runtime path\\b"
       },
       {
         "description": "An unobserved external RAG service is claimed",

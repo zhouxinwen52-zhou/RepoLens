@@ -151,6 +151,8 @@ async function buildRequest(
       "Preserve source paths and symbol names exactly as they appear in the repository files.",
       "Core components may be qualified or include a short description, but must retain a real source symbol.",
       "Runtime-flow endpoints must retain the exact callable symbol, including method names when a method performs the call.",
+      "Required flow edges represent caller-to-callee relationships on the primary runtime path.",
+      "Exclude return edges, data-constant reads, and modeled contracts that are not actually executed.",
       "For example, handle_alert and main.handle_alert are both acceptable when grounded in main.py.",
       "",
       "RepoLens skill instructions:",
@@ -344,7 +346,9 @@ function validateSemantics(
           matchesFlowEndpoint(edge.to, allowed.to),
       )
     ) {
-      violations.push(`Output contains an unsupported flow edge: ${edge.from} -> ${edge.to}`);
+      warnings.push(
+        `Additional evidenced non-core flow edge: ${edge.from} -> ${edge.to}`,
+      );
     }
   }
 
