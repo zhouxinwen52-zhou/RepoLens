@@ -101,6 +101,15 @@ describe("RepoLens plugin package", () => {
     expect(existence).toEqual(requiredFiles.map(() => true));
   });
 
+  test("packages the Day 10 user and evaluator acceptance guides", async () => {
+    const acceptanceFiles = ["evals/README.md", "docs/manual-acceptance.md"];
+
+    expect(await Promise.all(acceptanceFiles.map(pathExists))).toEqual([
+      true,
+      true,
+    ]);
+  });
+
   test("uses the canonical portable manifest with setup-profile onboarding", async () => {
     const manifest = manifestSchema.parse(await readJson("plugin.json"));
 

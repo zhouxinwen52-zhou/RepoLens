@@ -569,6 +569,8 @@ RepoLens V0.1 is ready for local release when:
 
 Public marketplace publication is a later release decision and is not required for V0.1.
 
+After V0.1 local acceptance, RepoLens aims to become eligible for submission to the universal public Plugins Directory shared by ChatGPT and Codex. Public submission remains subject to cross-surface compatibility, security review, packaging requirements, and OpenAI approval.
+
 ## 18. Requirement Traceability
 
 | Use case | Primary requirements |

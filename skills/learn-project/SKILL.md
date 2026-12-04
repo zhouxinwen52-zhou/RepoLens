@@ -75,3 +75,23 @@ inventing missing facts.
 For `LEARN` and the Learning portion of `BOTH`, build the staged result from
 [the Learning Report template](assets/learning-report-template.md). Keep every
 stage visible even when it is incomplete or intentionally skipped.
+
+## Deliver the final handoff
+
+After the Learning artifacts are saved, keep the complete eight-stage report
+and Evidence Index in `report.md`. The conversation handoff is a separate,
+concise result and must use this structure in order:
+
+1. `RepoLens route: <LEARN | BOTH>` and the final workflow status.
+2. `Key findings` containing three to five separate bullets. Each bullet states
+   one concrete, repository-specific finding; do not compress the findings into
+   a paragraph.
+3. `Incomplete or degraded` naming every affected stage and recovery action,
+   or `None` when the run is complete.
+4. `Artifacts` linking `report.md` and each validated diagram that was saved.
+5. `Next action` containing the single smallest relevant action for the user.
+
+Before sending, count the finding bullets and verify that the handoff has all
+five slots. A handoff with fewer than three or more than five findings, or
+without `Next action`, is incomplete even when the saved report is complete.
+Do not paste the full stage bodies or Evidence Index into the conversation.

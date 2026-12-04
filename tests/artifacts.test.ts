@@ -227,6 +227,78 @@ describe("Learning artifact lifecycle", () => {
     ).toBe(false);
   });
 
+  test("saves an explicitly incomplete report without Archify artifacts", async () => {
+    const fileSystem = createMemoryFileSystem();
+    const unavailableBundle: LearningArtifactBundle = {
+      ...completeBundle,
+      analysisStatus: "incomplete",
+      diagrams: {
+        architecture: {
+          status: "archify-unavailable",
+          diagnostics: ["Archify health check failed."],
+        },
+        runtimeFlow: {
+          status: "archify-unavailable",
+          diagnostics: ["Archify health check failed."],
+        },
+      },
+    };
+
+    const result = await saveLearningArtifacts(
+      unavailableBundle,
+      { kind: "user-local", pluginDataRoot: "/host/plugin-data" },
+      createDependencies(fileSystem),
+    );
+
+    expect(result).toMatchObject({
+      analysisStatus: "incomplete",
+      artifactStatus: "saved",
+      files: { report: expect.stringMatching(/\/report\.md$/) },
+    });
+    if (result.artifactStatus !== "saved") {
+      throw new Error("Expected the incomplete report to be saved.");
+    }
+    expect(result.files).not.toHaveProperty("architecture");
+    expect(result.files).not.toHaveProperty("runtimeFlow");
+    expect(fileSystem.files.get(result.files.report)).toContain(
+      "archify-unavailable",
+    );
+  });
+
+  test("keeps the full eight-stage report in the artifact instead of a concise handoff", async () => {
+    const fileSystem = createMemoryFileSystem();
+    const reportBody = [
+      "# RepoLens Learning Report",
+      ...Array.from({ length: 8 }, (_, index) => `## Stage ${index + 1}`),
+      "## Evidence Index",
+      "Architecture: {{architecture-diagram}}",
+      "Runtime flow: {{runtime-flow-diagram}}",
+    ].join("\n\n");
+
+    const result = await saveLearningArtifacts(
+      { ...completeBundle, reportMarkdown: reportBody },
+      { kind: "user-local", pluginDataRoot: "/host/plugin-data" },
+      createDependencies(fileSystem),
+    );
+
+    if (result.artifactStatus !== "saved") {
+      throw new Error("Expected the complete report to be saved.");
+    }
+    const savedReport = fileSystem.files.get(result.files.report);
+    expect(savedReport).toContain("## Stage 8");
+    expect(savedReport).toContain("## Evidence Index");
+
+    const conciseHandoff = {
+      status: result.analysisStatus,
+      report: result.files.report,
+      architecture: result.files.architecture,
+      runtimeFlow: result.files.runtimeFlow,
+      nextAction: "Open the saved report.",
+    };
+    expect(JSON.stringify(conciseHandoff)).not.toContain("## Stage 8");
+    expect(JSON.stringify(conciseHandoff)).not.toContain("Evidence Index");
+  });
+
   test("writes below an explicit user-selected destination", async () => {
     const fileSystem = createMemoryFileSystem();
 

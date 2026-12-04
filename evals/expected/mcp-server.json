@@ -28,14 +28,6 @@
           "src/server.ts",
           "src/tools/search-catalog.ts"
         ]
-      },
-      {
-        "from": "searchCatalog",
-        "to": "catalog",
-        "evidencePaths": [
-          "src/tools/search-catalog.ts",
-          "src/catalog.ts"
-        ]
       }
     ],
     "allowedFlowEdges": [
@@ -53,14 +45,6 @@
         "evidencePaths": [
           "src/server.ts",
           "src/tools/search-catalog.ts"
-        ]
-      },
-      {
-        "from": "searchCatalog",
-        "to": "catalog",
-        "evidencePaths": [
-          "src/tools/search-catalog.ts",
-          "src/catalog.ts"
         ]
       }
     ],
